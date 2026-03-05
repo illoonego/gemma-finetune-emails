@@ -61,19 +61,20 @@ class LoRAPipeline:
         for i, sample in enumerate(dataset_info['sample_examples']):
             print(f"  Example {i+1}: \"{sample['email']}\" → {sample['intent']}")
     
-    def test_base_model(self):
+    def test_base_model(self, eval_mode="smoke"):
         """Test the base model performance"""
         print("="*60)
         print("TESTING BASE MODEL PERFORMANCE")
         print("="*60)
-        
+
         # Load base model
         self.model_handler.load_base_model()
         self.data_handler.set_tokenizer(self.model_handler.tokenizer)
         self.setup_evaluator()
-        
+
         # Evaluate
-        results = self.evaluator.evaluate_on_test_emails()
+        eval_fn = self.evaluator.evaluate_on_dataset if eval_mode == "dataset" else self.evaluator.evaluate_on_test_emails
+        results = eval_fn()
         return results
     
     def train_model(self, custom_config=None):
@@ -85,19 +86,20 @@ class LoRAPipeline:
         adapter_path = self.trainer.train(custom_config)
         return adapter_path
     
-    def test_lora_model(self, adapter_path=None):
+    def test_lora_model(self, adapter_path=None, eval_mode="smoke"):
         """Test the LoRA fine-tuned model"""
         print("="*60)
         print("TESTING LORA FINE-TUNED MODEL")
         print("="*60)
-        
+
         # Load LoRA model
         self.model_handler.load_lora_adapter(adapter_path)
         self.data_handler.set_tokenizer(self.model_handler.tokenizer)
         self.setup_evaluator()
-        
+
         # Evaluate
-        results = self.evaluator.evaluate_on_test_emails()
+        eval_fn = self.evaluator.evaluate_on_dataset if eval_mode == "dataset" else self.evaluator.evaluate_on_test_emails
+        results = eval_fn()
         return results
     
     def compare_models(self, adapter_path=None, eval_mode="smoke"):
@@ -164,7 +166,7 @@ class LoRAPipeline:
         input("\n⏳ Press Enter to test base model performance...")
 
         # 2. Test base model
-        base_results = self.test_base_model()
+        base_results = self.test_base_model(eval_mode)
         input(f"\n⏳ Base model accuracy: {base_results['accuracy']:.1f}%. Press Enter to start training...")
 
         # 3. Train model
@@ -172,7 +174,7 @@ class LoRAPipeline:
         input(f"\n⏳ Training complete! Adapter saved to {adapter_path}. Press Enter to test LoRA model...")
 
         # 4. Test LoRA model
-        lora_results = self.test_lora_model(adapter_path)
+        lora_results = self.test_lora_model(adapter_path, eval_mode)
         input(f"\n⏳ LoRA model accuracy: {lora_results['accuracy']:.1f}%. Press Enter for comparison...")
 
         # 5. Compare models
@@ -235,13 +237,13 @@ def main():
             pipeline.show_info()
 
         elif args.command == "base-test":
-            pipeline.test_base_model()
+            pipeline.test_base_model(eval_mode=args.eval_mode)
 
         elif args.command == "train":
             pipeline.train_model(custom_config if custom_config else None)
 
         elif args.command == "lora-test":
-            pipeline.test_lora_model(args.adapter_path)
+            pipeline.test_lora_model(args.adapter_path, eval_mode=args.eval_mode)
 
         elif args.command == "compare":
             pipeline.compare_models(args.adapter_path, eval_mode=args.eval_mode)
