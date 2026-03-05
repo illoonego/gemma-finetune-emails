@@ -2,7 +2,7 @@
 Evaluator for LoRA fine-tuning pipeline
 Handles model evaluation, metrics calculation, and performance analysis
 """
-from typing import List, Dict, Tuple
+from typing import List, Dict, Optional
 import time
 from .model_handler import ModelHandler
 from .data_handler import DataHandler
@@ -99,19 +99,93 @@ class Evaluator:
         
         return summary
     
-    def compare_models(self, adapter_path: str = None) -> Dict:
-        """Compare base model vs fine-tuned model performance"""
-        print("[INFO] Comparing base model vs LoRA fine-tuned model...")
-        
+    def evaluate_on_dataset(self, split: str = "test", max_samples: Optional[int] = None, verbose: bool = True) -> Dict:
+        """Evaluate model on the actual HF dataset split — the definitive evaluation."""
+        if self.data_handler.dataset is None:
+            self.data_handler.load_dataset()
+
+        test_data = self.data_handler.dataset[split]
+        if max_samples is not None:
+            test_data = test_data.select(range(min(max_samples, len(test_data))))
+
+        if verbose:
+            print(f"[INFO] Evaluating on HF dataset split '{split}' ({len(test_data)} samples)...")
+            print("=" * 60)
+
+        results = []
+        correct_predictions = 0
+
+        for i, example in enumerate(test_data):
+            email = example["Email"]
+            expected = example["Intent"]
+
+            if verbose and i % 10 == 0:
+                print(f"  [{i+1}/{len(test_data)}] Processing...")
+
+            prompt = self.data_handler.create_evaluation_prompt(email)
+            start_time = time.time()
+            try:
+                raw_response = self.model_handler.generate_response(prompt)
+                predicted = self.data_handler.extract_intent_from_response(raw_response)
+                inference_time = time.time() - start_time
+                is_correct = predicted == expected
+                if is_correct:
+                    correct_predictions += 1
+                results.append({
+                    "email": email,
+                    "expected": expected,
+                    "predicted": predicted,
+                    "correct": is_correct,
+                    "inference_time": inference_time,
+                })
+            except Exception as e:
+                results.append({
+                    "email": email, "expected": expected, "predicted": "ERROR",
+                    "correct": False, "inference_time": 0,
+                })
+                if verbose:
+                    print(f"  ❌ Error on sample {i+1}: {e}")
+
+        accuracy = (correct_predictions / len(results)) * 100 if results else 0
+        avg_time = sum(r["inference_time"] for r in results) / len(results) if results else 0
+
+        summary = {
+            "accuracy": accuracy,
+            "correct": correct_predictions,
+            "total": len(results),
+            "avg_inference_time": avg_time,
+            "results": results,
+        }
+
+        if verbose:
+            print("\n" + "=" * 60)
+            print(f"DATASET EVALUATION SUMMARY ({split} split):")
+            print(f"Accuracy: {accuracy:.1f}% ({correct_predictions}/{len(results)})")
+            print(f"Average Inference Time: {avg_time:.2f}s")
+            print("=" * 60)
+
+        return summary
+
+    def compare_models(self, adapter_path: str = None, eval_mode: str = "smoke") -> Dict:
+        """Compare base model vs fine-tuned model performance.
+
+        Args:
+            adapter_path: Path to LoRA adapter.
+            eval_mode: 'smoke' uses 4 hardcoded emails (fast); 'dataset' uses HF test split (thorough).
+        """
+        print(f"[INFO] Comparing base vs LoRA model (eval_mode='{eval_mode}')...")
+
+        eval_fn = self.evaluate_on_dataset if eval_mode == "dataset" else self.evaluate_on_test_emails
+
         # Test base model
         print("\n[INFO] Testing BASE MODEL...")
         self.model_handler.load_base_model()
-        base_results = self.evaluate_on_test_emails(verbose=False)
-        
+        base_results = eval_fn(verbose=False)
+
         # Test LoRA model
         print("\n[INFO] Testing LORA FINE-TUNED MODEL...")
         self.model_handler.load_lora_adapter(adapter_path)
-        lora_results = self.evaluate_on_test_emails(verbose=False)
+        lora_results = eval_fn(verbose=False)
         
         # Compare results
         comparison = {
