@@ -142,6 +142,15 @@ class ModelHandler:
         
         return response
     
+    def _get_device(self) -> str:
+        """Determine best available device"""
+        if torch.cuda.is_available():
+            return "cuda"
+        # Temporarily force CPU to bypass Apple Silicon (MPS) deadlock with Gemma
+        # elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        #     return "mps"
+        return "cpu"
+    
     def get_model_info(self) -> dict:
         """Get information about the current model"""
         if self.model is None:
