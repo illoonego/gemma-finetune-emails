@@ -13,8 +13,7 @@ A clean, modular pipeline for fine-tuning Google's Gemma 2B model using LoRA (Lo
 │   ├── model_handler.py    # Model operations (load, LoRA, save)
 │   ├── data_handler.py     # Dataset operations (load, preprocess)
 │   ├── evaluator.py        # Evaluation and metrics
-│   ├── trainer.py          # LoRA training pipeline
-│   └── data_loader.py      # Legacy data loading utilities
+│   └── trainer.py          # LoRA training pipeline
 ├── main.py                 # Single CLI entry point
 ├── outputs/               # Training outputs (ignored by git)
 ├── setup.py               # Package installation and configuration
