@@ -2,18 +2,21 @@
 Trainer for LoRA fine-tuning pipeline
 Handles the complete training process using the modular components
 """
+import time
+import torch
 from transformers import TrainingArguments, Trainer, DataCollatorForLanguageModeling
-from configs import TRAINING_CONFIG
+from configs import TRAINING_CONFIG, MODEL_CONFIG
 from .model_handler import ModelHandler
 from .data_handler import DataHandler
 
 
 class LoRATrainer:
     """Unified LoRA training pipeline"""
-    
-    def __init__(self):
-        self.model_handler = ModelHandler()
-        self.data_handler = DataHandler()
+
+    def __init__(self, model_handler: ModelHandler = None, data_handler: DataHandler = None):
+        """Accept injected handlers or create defaults for standalone use."""
+        self.model_handler = model_handler or ModelHandler()
+        self.data_handler = data_handler or DataHandler()
     
     def train(self, custom_config: dict = None) -> str:
         """
@@ -41,6 +44,11 @@ class LoRATrainer:
         
         # 4. Setup training configuration
         print("\n[STEP 4] Setting up training configuration...")
+
+        # Auto-detect optimal precision for the current device
+        use_bf16 = torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+        use_fp16 = torch.cuda.is_available() and not use_bf16
+
         config = {
             'output_dir': TRAINING_CONFIG.output_dir,
             'per_device_train_batch_size': TRAINING_CONFIG.batch_size,
@@ -52,14 +60,15 @@ class LoRATrainer:
             'logging_steps': TRAINING_CONFIG.logging_steps,
             'num_train_epochs': TRAINING_CONFIG.num_epochs,
             'learning_rate': TRAINING_CONFIG.learning_rate,
-            'fp16': False,
-            'bf16': False,
+            'fp16': use_fp16,
+            'bf16': use_bf16,
             'save_total_limit': 2,
             'load_best_model_at_end': True,
             'report_to': "none",
+            'seed': TRAINING_CONFIG.seed,
         }
         
-        # Apply custom configuration if provided
+        # Apply custom configuration overrides if provided
         if custom_config:
             config.update(custom_config)
             print(f"[INFO] Applied custom configuration: {custom_config}")
@@ -85,8 +94,7 @@ class LoRATrainer:
         # 7. Start training
         print("\n[STEP 5] Starting LoRA training...")
         print("-" * 40)
-        
-        import time
+
         start_time = time.time()
         
         trainer.train()
