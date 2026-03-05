@@ -2,7 +2,7 @@
 Centralized configuration for LoRA fine-tuning pipeline
 """
 import torch
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional
 
 @dataclass
@@ -27,8 +27,8 @@ class ModelConfig:
 class DataConfig:
     """Dataset configuration"""
     dataset_name: str = "elenigkove/Email_Intent_Classification"
-    intent_labels: List[str] = None
-    test_emails: List[str] = None
+    intent_labels: Optional[List[str]] = None
+    test_emails: Optional[List[str]] = None
     
     def __post_init__(self):
         if self.intent_labels is None:
@@ -48,7 +48,7 @@ class LoRAConfig:
     rank: int = 8
     alpha: int = 16
     dropout: float = 0.05
-    target_modules: List[str] = None
+    target_modules: Optional[List[str]] = None
     
     def __post_init__(self):
         if self.target_modules is None:
@@ -65,6 +65,7 @@ class TrainingConfig:
     eval_steps: int = 100
     save_steps: int = 100
     logging_steps: int = 50
+    seed: int = 42
 
 @dataclass
 class GenerationConfig:
@@ -80,11 +81,3 @@ DATA_CONFIG = DataConfig()
 LORA_CONFIG = LoRAConfig()
 TRAINING_CONFIG = TrainingConfig()
 GENERATION_CONFIG = GenerationConfig()
-
-# Legacy compatibility
-BASE_MODEL = MODEL_CONFIG.base_model
-MAX_TOKENS = MODEL_CONFIG.max_tokens
-LABELS = DATA_CONFIG.intent_labels
-LABEL2ID = {label: i for i, label in enumerate(LABELS)}
-ID2LABEL = {i: label for label, i in LABEL2ID.items()}
-dummy_emails = DATA_CONFIG.test_emails
