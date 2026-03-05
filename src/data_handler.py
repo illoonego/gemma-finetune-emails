@@ -61,43 +61,62 @@ class DataHandler:
         }
     
     def preprocess_for_training(self, split: str = "train", max_length: int = None) -> Any:
-        """Preprocess dataset for training"""
+        """Preprocess dataset for training with loss masking on prompt tokens."""
         if self.dataset is None:
             self.load_dataset()
-        
+
         if self.tokenizer is None:
             raise ValueError("Tokenizer not set. Call set_tokenizer() first.")
-        
+
         if max_length is None:
             max_length = MODEL_CONFIG.max_tokens
-        
+
         print(f"[INFO] Preprocessing {split} split for training...")
-        
+
+        intent_labels_str = ', '.join(DATA_CONFIG.intent_labels)
+        tokenizer = self.tokenizer  # capture for closure
+
         def format_example(example):
-            """Format example in instruction-response format"""
-            prompt = (
+            """Format as instruction-response, masking prompt tokens from loss."""
+            # Prompt must match create_evaluation_prompt() exactly (minus trailing space)
+            prompt_only = (
                 "Classify the intent of the following email:\n\n"
                 f"{example['Email']}\n\n"
-                f"Intent: {example['Intent']}"
+                f"Choose from: {intent_labels_str}\n\n"
+                "Intent:"
             )
-            
-            tokenized = self.tokenizer(
-                prompt,
+            full_sequence = prompt_only + f" {example['Intent']}"
+
+            tokenized = tokenizer(
+                full_sequence,
                 truncation=True,
                 padding="max_length",
                 max_length=max_length,
                 return_tensors=None
             )
-            
-            tokenized["labels"] = tokenized["input_ids"].copy()
+
+            # Compute prompt token length to determine masking boundary
+            prompt_ids = tokenizer(
+                prompt_only,
+                truncation=True,
+                max_length=max_length,
+                return_tensors=None
+            )["input_ids"]
+            prompt_len = len(prompt_ids)
+
+            # Mask prompt tokens with -100 (HuggingFace ignore index)
+            # Only the intent label token(s) contribute to the loss
+            labels = [-100] * prompt_len + tokenized["input_ids"][prompt_len:]
+            labels = (labels + [-100] * max_length)[:max_length]
+            tokenized["labels"] = labels
             return tokenized
-        
+
         # Process the dataset
         processed_dataset = self.dataset[split].map(
             format_example,
             remove_columns=["Email", "Intent"]
         )
-        
+
         print(f"[INFO] {split.title()} dataset preprocessed: {len(processed_dataset)} samples")
         return processed_dataset
     
