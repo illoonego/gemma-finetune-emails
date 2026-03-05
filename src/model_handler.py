@@ -24,23 +24,27 @@ class ModelHandler:
         """Load the base model and tokenizer"""
         print(f"[INFO] Loading base model: {MODEL_CONFIG.base_model}")
         print(f"[INFO] Using device: {self.device}")
-        
-        # Load model
+
+        # Use device_map='auto' on CUDA to allow multi-GPU and layer offloading;
+        # on CPU/MPS we manage placement explicitly with .to()
+        use_device_map = torch.cuda.is_available()
         self.model = AutoModelForCausalLM.from_pretrained(
             MODEL_CONFIG.base_model,
-            device_map="auto" if torch.cuda.is_available() else None,
+            device_map="auto" if use_device_map else None,
             trust_remote_code=True,
             torch_dtype=torch.float32
-        ).to(self.device)
-        
+        )
+        if not use_device_map:
+            self.model = self.model.to(self.device)
+
         # Load tokenizer
         self.tokenizer = AutoTokenizer.from_pretrained(
-            MODEL_CONFIG.base_model, 
+            MODEL_CONFIG.base_model,
             trust_remote_code=True
         )
         self.tokenizer.pad_token = self.tokenizer.eos_token
-        
-        print(f"[INFO] Base model loaded successfully")
+
+        print("[INFO] Base model loaded successfully")
         return self.model, self.tokenizer
     
     def prepare_for_lora_training(self) -> AutoModelForCausalLM:
@@ -76,19 +80,21 @@ class ModelHandler:
         """Load a trained LoRA adapter"""
         if adapter_path is None:
             adapter_path = os.path.join(TRAINING_CONFIG.output_dir, TRAINING_CONFIG.adapter_name)
-        
+
         print(f"[INFO] Loading LoRA adapter from: {adapter_path}")
-        
-        # Load base model first
+
+        # Load base model first if not already loaded
         if self.model is None:
             self.load_base_model()
-        
+
         # Load LoRA adapter
         self.model = PeftModel.from_pretrained(self.model, adapter_path)
-        self.model = self.model.to(self.device)
+        # Only move explicitly when not using device_map (see load_base_model)
+        if not torch.cuda.is_available():
+            self.model = self.model.to(self.device)
         self.model.eval()
         self.is_lora_model = True
-        
+
         print("[INFO] LoRA adapter loaded successfully")
         return self.model, self.tokenizer
     
