@@ -7,9 +7,6 @@ import argparse
 import sys
 import os
 
-# Add src to path
-sys.path.append(os.path.join(os.path.dirname(__file__), 'src'))
-
 from src.model_handler import ModelHandler
 from src.data_handler import DataHandler
 from src.evaluator import Evaluator
@@ -19,12 +16,16 @@ from configs import MODEL_CONFIG, DATA_CONFIG, TRAINING_CONFIG
 
 class LoRAPipeline:
     """Complete LoRA fine-tuning pipeline"""
-    
+
     def __init__(self):
+        # Single shared set of handlers — injected into all components
         self.model_handler = ModelHandler()
         self.data_handler = DataHandler()
         self.evaluator = None
-        self.trainer = LoRATrainer()
+        self.trainer = LoRATrainer(
+            model_handler=self.model_handler,
+            data_handler=self.data_handler,
+        )
     
     def setup_evaluator(self):
         """Setup evaluator with current handlers"""
@@ -99,16 +100,14 @@ class LoRAPipeline:
         results = self.evaluator.evaluate_on_test_emails()
         return results
     
-    def compare_models(self, adapter_path=None):
+    def compare_models(self, adapter_path=None, eval_mode="smoke"):
         """Compare base model vs LoRA model"""
         print("="*60)
         print("COMPARING BASE MODEL vs LORA MODEL")
         print("="*60)
-        
-        self.data_handler.set_tokenizer(None)  # Will be set by model_handler
+
         self.setup_evaluator()
-        
-        comparison = self.evaluator.compare_models(adapter_path)
+        comparison = self.evaluator.compare_models(adapter_path, eval_mode=eval_mode)
         return comparison
     
     def interactive_test(self, adapter_path=None):
@@ -155,33 +154,33 @@ class LoRAPipeline:
             except Exception as e:
                 print(f"❌ Error: {e}")
     
-    def full_pipeline(self):
+    def full_pipeline(self, eval_mode="smoke"):
         """Run the complete pipeline: info -> base test -> train -> lora test -> compare"""
         print("🚀 RUNNING COMPLETE LORA FINE-TUNING PIPELINE")
         print("="*60)
-        
+
         # 1. Show info
         self.show_info()
         input("\n⏳ Press Enter to test base model performance...")
-        
+
         # 2. Test base model
         base_results = self.test_base_model()
         input(f"\n⏳ Base model accuracy: {base_results['accuracy']:.1f}%. Press Enter to start training...")
-        
+
         # 3. Train model
         adapter_path = self.train_model()
         input(f"\n⏳ Training complete! Adapter saved to {adapter_path}. Press Enter to test LoRA model...")
-        
+
         # 4. Test LoRA model
         lora_results = self.test_lora_model(adapter_path)
         input(f"\n⏳ LoRA model accuracy: {lora_results['accuracy']:.1f}%. Press Enter for comparison...")
-        
+
         # 5. Compare models
-        comparison = self.compare_models(adapter_path)
-        
+        comparison = self.compare_models(adapter_path, eval_mode=eval_mode)
+
         print("\n🎉 PIPELINE COMPLETED!")
         print(f"Final improvement: {comparison['improvement']['accuracy_delta']:+.1f}% accuracy")
-        
+
         # 6. Optional interactive test
         test_interactive = input("\n🤖 Test with custom emails? (y/N): ").strip().lower()
         if test_interactive in ['y', 'yes']:
@@ -191,25 +190,32 @@ class LoRAPipeline:
 def main():
     """Main CLI function"""
     parser = argparse.ArgumentParser(description="LoRA Fine-tuning Pipeline for Email Intent Classification")
-    
+
     parser.add_argument("command", choices=[
         "info", "base-test", "train", "lora-test", "compare", "interactive", "full"
     ], help="Pipeline command to run")
-    
+
     parser.add_argument("--adapter-path", type=str, default=None,
-                       help="Path to LoRA adapter (default: outputs/lora_adapter)")
-    
+                        help="Path to LoRA adapter (default: outputs/lora_adapter)")
     parser.add_argument("--epochs", type=int, default=None,
-                       help="Number of training epochs")
-    
+                        help="Number of training epochs")
     parser.add_argument("--learning-rate", type=float, default=None,
-                       help="Learning rate for training")
-    
+                        help="Learning rate for training")
     parser.add_argument("--batch-size", type=int, default=None,
-                       help="Batch size for training")
-    
+                        help="Batch size for training")
+    parser.add_argument("--seed", type=int, default=42,
+                        help="Random seed for reproducibility (default: 42)")
+    parser.add_argument("--eval-mode", choices=["smoke", "dataset"], default="smoke",
+                        help="Evaluation mode: 'smoke' (4 hardcoded emails, fast) or "
+                             "'dataset' (full HF test split, thorough)")
+
     args = parser.parse_args()
-    
+
+    # Set global random seed for reproducibility
+    from transformers import set_seed
+    set_seed(args.seed)
+    print(f"[INFO] Random seed set to {args.seed}")
+
     # Create pipeline
     pipeline = LoRAPipeline()
     
@@ -227,31 +233,31 @@ def main():
     try:
         if args.command == "info":
             pipeline.show_info()
-        
+
         elif args.command == "base-test":
             pipeline.test_base_model()
-        
+
         elif args.command == "train":
             pipeline.train_model(custom_config if custom_config else None)
-        
+
         elif args.command == "lora-test":
             pipeline.test_lora_model(args.adapter_path)
-        
+
         elif args.command == "compare":
-            pipeline.compare_models(args.adapter_path)
-        
+            pipeline.compare_models(args.adapter_path, eval_mode=args.eval_mode)
+
         elif args.command == "interactive":
             pipeline.interactive_test(args.adapter_path)
-        
+
         elif args.command == "full":
-            pipeline.full_pipeline()
-        
+            pipeline.full_pipeline(eval_mode=args.eval_mode)
+
     except KeyboardInterrupt:
         print("\n\n⚠️  Pipeline interrupted by user")
     except Exception as e:
         print(f"\n❌ Error: {e}")
         return 1
-    
+
     return 0
 
 
